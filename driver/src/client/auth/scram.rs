@@ -694,9 +694,9 @@ impl ServerFinal {
 
 #[cfg(test)]
 mod tests {
-    use crate::bson::Bson;
+    use crate::bson::{doc, Bson};
 
-    use super::ServerFirst;
+    use super::{ServerFinal, ServerFirst};
 
     #[test]
     fn test_iteration_count() {
@@ -736,5 +736,11 @@ mod tests {
             i: 4096,
         };
         assert!(short.validate("abcdef").is_err());
+    }
+
+    #[test]
+    fn test_server_final_without_payload() {
+        let response = doc! { "ok": 1, "conversationId": 1, "done": true };
+        assert!(ServerFinal::parse(response).is_err());
     }
 }
