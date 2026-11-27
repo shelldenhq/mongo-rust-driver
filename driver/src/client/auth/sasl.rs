@@ -141,11 +141,13 @@ impl SaslResponse {
             .remove("done")
             .and_then(|b| b.as_bool())
             .ok_or_else(|| Error::invalid_authentication_response(auth_mechanism))?;
-        let payload = response
-            .get_binary_generic_mut("payload")
-            .map_err(|_| Error::invalid_authentication_response(auth_mechanism))?
-            .drain(..)
-            .collect();
+        // Some servers omit the payload from the final reply of a conversation, so a missing
+        // payload is treated as empty once the conversation is done.
+        let payload = match response.remove("payload") {
+            Some(Bson::Binary(binary)) if binary.subtype == BinarySubtype::Generic => binary.bytes,
+            None if done => Vec::new(),
+            _ => return Err(Error::invalid_authentication_response(auth_mechanism)),
+        };
 
         Ok(SaslResponse {
             conversation_id,

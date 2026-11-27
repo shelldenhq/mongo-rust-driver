@@ -1,8 +1,12 @@
 use std::sync::LazyLock;
 
-use crate::{cmap::StreamDescription, options::AuthMechanism};
+use crate::{
+    bson::{doc, spec::BinarySubtype, Binary},
+    cmap::StreamDescription,
+    options::AuthMechanism,
+};
 
-use super::sasl::SaslStart;
+use super::sasl::{SaslResponse, SaslStart};
 
 static MECHS: LazyLock<[String; 2]> = LazyLock::new(|| {
     [
@@ -98,4 +102,45 @@ fn sasl_first_options_not_specified() {
         command.body.get_document("options").is_err(),
         "SaslStart should not contain options document for X.509 authentication"
     );
+}
+
+#[test]
+fn sasl_response_done_without_payload() {
+    let response = doc! { "ok": 1, "conversationId": 0, "done": true };
+    let parsed = SaslResponse::parse("PLAIN", response).unwrap();
+    assert!(parsed.done);
+    assert!(parsed.payload.is_empty());
+}
+
+#[test]
+fn sasl_response_not_done_without_payload_rejected() {
+    let response = doc! { "ok": 1, "conversationId": 1, "done": false };
+    let error = SaslResponse::parse("SCRAM-SHA-256", response).unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("SCRAM-SHA-256 failure: invalid server response"));
+}
+
+#[test]
+fn sasl_response_payload_with_wrong_subtype_rejected() {
+    let response = doc! {
+        "ok": 1,
+        "conversationId": 1,
+        "done": true,
+        "payload": Binary { subtype: BinarySubtype::Uuid, bytes: vec![0; 16] },
+    };
+    assert!(SaslResponse::parse("PLAIN", response).is_err());
+}
+
+#[test]
+fn sasl_response_payload_kept() {
+    let response = doc! {
+        "ok": 1,
+        "conversationId": 1,
+        "done": false,
+        "payload": Binary { subtype: BinarySubtype::Generic, bytes: b"r=abc".to_vec() },
+    };
+    let parsed = SaslResponse::parse("SCRAM-SHA-256", response).unwrap();
+    assert!(!parsed.done);
+    assert_eq!(parsed.payload, b"r=abc");
 }
